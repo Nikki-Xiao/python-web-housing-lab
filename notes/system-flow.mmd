@@ -1,0 +1,20 @@
+flowchart TD
+    U["用户操作网页"] --> F["index.html<br/>Vue 3 和 Axios"]
+    F -->|"HTTP 请求"| A["FastAPI<br/>main.py"]
+    A --> V["Pydantic 输入校验"]
+    V --> D["SQLAlchemy<br/>数据库会话与模型"]
+    D --> DB[("SQLite<br/>data/housing.db")]
+    DB --> D
+    D --> A
+    A -->|"JSON 响应"| F
+    F --> U
+
+    I["运行 init_data.py"] --> D
+    I -->|"初始化候选小区"| DB
+
+    F -. "查看小区与价格" .-> G["GET /communities"]
+    F -. "更新白名单状态" .-> H["PUT /communities/{id}/status"]
+    F -. "新增价格记录" .-> J["POST /communities/{id}/prices"]
+    G -.-> A
+    H -.-> A
+    J -.-> A

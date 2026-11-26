@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>金湾航空新城小区研究 MVP</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <div id="app" class="max-w-6xl mx-auto px-4 py-10">
+        <!-- 页面标题 -->
+        <header class="mb-8 border-b pb-4">
+            <h1 class="text-3xl font-bold text-blue-600">🏢 金湾航空新城小区研究 MVP</h1>
+            <p class="text-gray-500 mt-2">支持白名单状态维护 + 多来源价格时序履历记录</p>
+        </header>
+
+        <!-- 数据统计卡片 -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+            <div class="bg-white p-5 rounded-lg shadow border border-gray-100">
+                <div class="text-gray-500 text-xs">候选总数</div>
+                <div class="text-2xl font-bold text-gray-800 mt-1">{{ total }} 个</div>
+            </div>
+            <div class="bg-white p-5 rounded-lg shadow border border-gray-100">
+                <div class="text-gray-500 text-xs">已纳入白名单</div>
+                <div class="text-2xl font-bold text-green-600 mt-1">{{ countStatus('已纳入') }} 个</div>
+            </div>
+            <div class="bg-white p-5 rounded-lg shadow border border-gray-100">
+                <div class="text-gray-500 text-xs">待核验</div>
+                <div class="text-2xl font-bold text-yellow-600 mt-1">{{ countStatus('待核验') }} 个</div>
+            </div>
+            <div class="bg-white p-5 rounded-lg shadow border border-gray-100">
+                <div class="text-gray-500 text-xs">已录入价格记录数</div>
+                <div class="text-2xl font-bold text-blue-600 mt-1">{{ totalPriceCount }} 条</div>
+            </div>
+        </div>
+
+        <!-- 小区表格区域 -->
+        <div class="bg-white rounded-lg shadow overflow-hidden border border-gray-100">
+            <div class="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
+                <h2 class="text-lg font-semibold text-gray-700">候选主名单清单</h2>
+                <button @click="fetchCommunities" class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-2 rounded transition">
+                    刷新数据
+                </button>
+            </div>
+
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr class="bg-gray-100 text-gray-600 text-sm uppercase">
+                        <th class="py-3 px-6">ID</th>
+                        <th class="py-3 px-6">小区名称</th>
+                        <th class="py-3 px-6">白名单状态</th>
+                        <th class="py-3 px-6">最新参考价格</th>
+                        <th class="py-3 px-6 text-center">价格管理</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-200 text-sm">
+                    <tr v-for="item in communities" :key="item.community_id" class="hover:bg-gray-50">
+                        <td class="py-4 px-6 font-mono text-gray-500">{{ item.community_id }}</td>
+                        <td class="py-4 px-6 font-medium text-gray-900">{{ item.community_name }}</td>
+                        <td class="py-4 px-6">
+                            <select
+                                v-model="item.boundary_status"
+                                @change="updateStatus(item)"
+                                :class="getStatusBadgeClass(item.boundary_status)"
+                                class="border rounded px-2 py-1 text-xs font-semibold focus:outline-none cursor-pointer"
+                            >
+                                <option value="待核验">待核验</option>
+                                <option value="已纳入">已纳入</option>
+                                <option value="待补资料">待补资料</option>
+                                <option value="暂缓纳入">暂缓纳入</option>
+                                <option value="已排除">已排除</option>
+                            </select>
+                        </td>
+                        <!-- 最新参考价格展示 -->
+                        <td class="py-4 px-6">
+                            <div v-if="item.prices && item.prices.length > 0">
+                                <span class="font-bold text-blue-600 text-base">{{ item.prices[0].price_value }}</span>
+                                <span class="text-xs text-gray-500 ml-1">{{ item.prices[0].price_unit }}</span>
+                                <span class="ml-2 px-1.5 py-0.5 text-xs bg-gray-100 text-gray-600 rounded">
+                                    {{ item.prices[0].source_name }} - {{ item.prices[0].price_type }}
+                                </span>
+                            </div>
+                            <div v-else class="text-gray-400 italic text-xs">
+                                暂无价格记录
+                            </div>
+                        </td>
+                        <!-- 操作按钮 -->
+                        <td class="py-4 px-6 text-center">
+                            <button
+                                @click="openPriceModal(item)"
+                                class="bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-xs px-3 py-1.5 rounded font-medium transition"
+                            >
+                                价格履历({{ item.prices ? item.prices.length : 0 }}) / 录入
+                            </button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 💰 价格履历与录入 弹窗 Modal -->
+        <div v-if="showModal" class="fixed inset-0 bg-black bg-opacity-40 flex items-center justify-center p-4 z-50">
+            <div class="bg-white rounded-xl shadow-xl max-w-lg w-full p-6">
+                <div class="flex justify-between items-center border-b pb-3 mb-4">
+                    <h3 class="text-lg font-bold text-gray-800">
+                        📊 价格管理 - {{ currentCommunity.community_name }}
+                    </h3>
+                    <button @click="showModal = false" class="text-gray-400 hover:text-gray-600 font-bold text-xl">&times;</button>
+                </div>
+
+                <!-- 录入新价格表单 -->
+                <form @submit.prevent="submitPrice" class="bg-gray-50 p-4 rounded-lg mb-6 border border-gray-200">
+                    <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">录入新价格数据</h4>
+                    <div class="grid grid-cols-2 gap-3 mb-3">
+                        <div>
+                            <label class="block text-xs text-gray-600 mb-1">来源平台</label>
+                            <input v-model="priceForm.source_name" placeholder="如 房天下/乐有家" required class="w-full border rounded px-2 py-1 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-gray-600 mb-1">价格数值 (元/㎡)</label>
+                            <input v-model.number="priceForm.price_value" type="number" step="0.1" placeholder="如 21500" required class="w-full border rounded px-2 py-1 text-sm">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3 mb-3">
+                        <div>
+                            <label class="block text-xs text-gray-600 mb-1">统计口径</label>
+                            <select v-model="priceForm.price_type" class="w-full border rounded px-2 py-1 text-sm">
+                                <option value="挂牌均价">挂牌均价</option>
+                                <option value="参考均价">参考均价</option>
+                                <option value="成交价">实际成交价</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-gray-600 mb-1">价格标注日期</label>
+                            <input v-model="priceForm.price_date" placeholder="如 2026-03" class="w-full border rounded px-2 py-1 text-sm">
+                        </div>
+                    </div>
+                    <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs py-2 rounded font-semibold transition">
+                        保存此条价格记录
+                    </button>
+                </form>
+
+                <!-- 历史价格履历列表 -->
+                <div>
+                    <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">历史价格履历</h4>
+                    <div class="max-h-48 overflow-y-auto divide-y divide-gray-100 border rounded">
+                        <div v-for="p in currentCommunity.prices" :key="p.id" class="p-3 text-xs flex justify-between items-center">
+                            <div>
+                                <span class="font-bold text-gray-800 text-sm">{{ p.price_value }} {{ p.price_unit }}</span>
+                                <span class="ml-2 text-gray-500">({{ p.source_name }} - {{ p.price_type }})</span>
+                            </div>
+                            <div class="text-gray-400">
+                                {{ formatDate(p.collected_at) }}
+                            </div>
+                        </div>
+                        <div v-if="!currentCommunity.prices || currentCommunity.prices.length === 0" class="p-4 text-center text-gray-400 text-xs">
+                            尚无历史价格，请在上方录入
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                const communities = ref([]);
+                const total = ref(0);
+                const showModal = ref(false);
+                const currentCommunity = ref({});
+                const priceForm = ref({
+                    source_name: '',
+                    price_value: '',
+                    price_type: '挂牌均价',
+                    price_date: ''
+                });
+
+                const fetchCommunities = async () => {
+                    try {
+                        const response = await axios.get('http://127.0.0.1:8000/communities');
+                        communities.value = response.data.data;
+                        total.value = response.data.total;
+                    } catch (error) {
+                        alert("获取数据失败，请确认 uvicorn 已运行！");
+                    }
+                };
+
+                const updateStatus = async (item) => {
+                    try {
+                        await axios.put(`http://127.0.0.1:8000/communities/${item.community_id}/status`, {
+                            boundary_status: item.boundary_status
+                        });
+                    } catch (error) {
+                        alert("状态更新失败！");
+                    }
+                };
+
+                const openPriceModal = (item) => {
+                    currentCommunity.value = item;
+                    priceForm.value = { source_name: '', price_value: '', price_type: '挂牌均价', price_date: '' };
+                    showModal.value = true;
+                };
+
+                const submitPrice = async () => {
+                    try {
+                        const res = await axios.post(
+                            `http://127.0.0.1:8000/communities/${currentCommunity.value.community_id}/prices`,
+                            priceForm.value
+                        );
+                        if (res.data.code === 200) {
+                            // 重新刷新数据
+                            await fetchCommunities();
+                            // 更新当前弹窗的小区引用
+                            currentCommunity.value = communities.value.find(
+                                c => c.community_id === currentCommunity.value.community_id
+                            );
+                            priceForm.value = { source_name: '', price_value: '', price_type: '挂牌均价', price_date: '' };
+                        }
+                    } catch (error) {
+                        alert("录入价格失败！");
+                    }
+                };
+
+                const totalPriceCount = computed(() => {
+                    return communities.value.reduce((acc, curr) => acc + (curr.prices ? curr.prices.length : 0), 0);
+                });
+
+                const countStatus = (statusName) => {
+                    return communities.value.filter(item => item.boundary_status === statusName).length;
+                };
+
+                const getStatusBadgeClass = (status) => {
+                    switch (status) {
+                        case '已纳入': return 'bg-green-100 text-green-800 border-green-300';
+                        case '待核验': return 'bg-yellow-100 text-yellow-800 border-yellow-300';
+                        case '待补资料': return 'bg-blue-100 text-blue-800 border-blue-300';
+                        case '暂缓纳入': return 'bg-orange-100 text-orange-800 border-orange-300';
+                        case '已排除': return 'bg-red-100 text-red-800 border-red-300';
+                        default: return 'bg-gray-100 text-gray-800 border-gray-300';
+                    }
+                };
+
+                const formatDate = (dateStr) => {
+                    if (!dateStr) return '';
+                    const d = new Date(dateStr);
+                    return d.toLocaleDateString('zh-CN');
+                };
+
+                onMounted(() => {
+                    fetchCommunities();
+                });
+
+                return {
+                    communities,
+                    total,
+                    showModal,
+                    currentCommunity,
+                    priceForm,
+                    totalPriceCount,
+                    fetchCommunities,
+                    updateStatus,
+                    openPriceModal,
+                    submitPrice,
+                    countStatus,
+                    getStatusBadgeClass,
+                    formatDate
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
